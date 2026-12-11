@@ -42,6 +42,13 @@ st.markdown(f"""
 .rank-author {{color: #666; font-size: 12px;}}
 .tag {{display: inline-block; background: #f2f2f2; border-radius: 14px; padding: 3px 10px; margin: 2px;
       font-size: 13px;}}
+.rv-row {{display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f0f0f0;}}
+.rv-row img, .rv-row .mini {{width: 48px; height: 64px; object-fit: cover; border-radius: 3px; flex: none; background: #ddd;}}
+.rv-title {{font-weight: 700; font-size: 14px;}}
+.rv-meta {{color: #999; font-size: 12px;}}
+.rv-text {{font-size: 13px; color: #333; margin-top: 3px;}}
+.hit {{color: {GREEN}; font-weight: 800; font-size: 13px;}}
+.miss {{color: #bbb; font-size: 13px;}}
 .source-badge {{display: inline-block; background: #e9fbf1; color: {GREEN}; border-radius: 4px;
                padding: 2px 8px; font-size: 13px; font-weight: 700;}}
 div.stButton > button {{border-radius: 18px;}}
@@ -57,6 +64,20 @@ def get_rec():
 
 
 rec = get_rec()
+
+
+@st.cache_resource
+def get_eval():
+    def load(name, default):
+        p = os.path.join(DATA_DIR, name)
+        if not os.path.exists(p):
+            return default
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    return load("eval.json", {"summary": {}, "users": {}}), load("reviews.json", {})
+
+
+EVAL, REVIEWS = get_eval()
 ITEMS = rec.items
 if not ITEMS:
     st.error("data/items.json 이 없어요. README의 '데이터 넣기'를 먼저 해 주세요.")
@@ -205,10 +226,11 @@ with top[2]:
     else:
         st.button("로그인", on_click=go, args=("login",), type="primary")
 
-nav = st.columns([1, 1, 1, 7])
+nav = st.columns([1, 1, 1.2, 1.6, 5.2])
 nav[0].button("홈", on_click=go, args=("home",), type="primary" if ss.page == "home" else "secondary")
 nav[1].button("추천", on_click=go, args=("recs",), type="primary" if ss.page == "recs" else "secondary")
 nav[2].button("내 서재", on_click=go, args=("mine",), type="primary" if ss.page == "mine" else "secondary")
+nav[3].button("추천 검증", on_click=go, args=("eval",), type="primary" if ss.page == "eval" else "secondary")
 st.divider()
 
 
@@ -229,13 +251,19 @@ def page_login():
             st.rerun()
     with t2:
         st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. 모델 결과가 연결되면 이 독자들은 SPiKE 추천을 받아요.")
-        active = sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300]
-        pick = st.selectbox("독자 선택", active,
-                            format_func=lambda u: f"{u[:8]}…  (본 만화 {len(rec.readers[u])}개)")
+        eu = EVAL["users"]
+        active = list(eu) or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300]
+
+        def label(u):
+            if u in eu:
+                hits = len(set(eu[u]["test"]) & set(eu[u]["recs"]))
+                return f"{u[:8]}…  (리뷰 {len(rec.readers[u])}개 · 나중에 본 {len(eu[u]['test'])}개 중 {hits}개 맞힘)"
+            return f"{u[:8]}…  (본 만화 {len(rec.readers[u])}개)"
+        pick = st.selectbox("독자 선택", active, format_func=label)
         if st.button("이 독자로 보기", type="primary"):
             ss.user = {"id": pick, "kind": "reader"}
             ss.pop("reader_seen", None)
-            go("recs")
+            go("eval" if pick in eu else "recs")
             st.rerun()
 
 
@@ -380,5 +408,68 @@ def page_detail():
         st.write("함께 본 기록이 아직 부족해요.")
 
 
+# ---------------------------------------------------------------- 추천 검증 (데이터 속 독자)
+def review_rows(uid, iids, mark=None):
+    rows = []
+    for iid in iids:
+        it = ITEMS.get(iid)
+        if not it:
+            continue
+        rating, text, ts = REVIEWS.get(uid, {}).get(iid, [None, "", None])
+        img = (f'<img src="{html.escape(it["cover"])}">' if it.get("cover")
+               else f'<div class="mini" style="background:{color_of(it["title"])}"></div>')
+        star = "★" * int(round(rating)) if rating else "별점 없음"
+        tag = f'<span class="hit">{mark[iid]}</span> ' if mark and iid in mark else ""
+        rows.append(f'<div class="rv-row">{img}<div><div class="rv-title">{tag}{html.escape(it["title"])}</div>'
+                    f'<div class="rv-meta">{star} · {html.escape(", ".join(it["authors"][:2]))} · '
+                    f'{" ".join("#" + t for t in it["tags"][:4])}</div>'
+                    f'<div class="rv-text">{html.escape(text)}</div></div></div>')
+    st.markdown("".join(rows) or "없음", unsafe_allow_html=True)
+
+
+def page_eval():
+    eu, sm = EVAL["users"], EVAL["summary"]
+    if not ss.user or ss.user["kind"] != "reader" or ss.user["id"] not in eu:
+        st.markdown('<div class="section-title">추천 검증</div>', unsafe_allow_html=True)
+        st.info("로그인 → '데이터 속 독자로 체험'에서 독자를 고르면, 그 독자의 실제 리뷰로 추천이 맞았는지 볼 수 있어요.")
+        st.button("독자 고르러 가기", on_click=go, args=("login",), type="primary")
+        return
+    uid = ss.user["id"]
+    e = eu[uid]
+    test, recs, pop = e["test"], e["recs"], e["pop"]
+    hits = [i for i in recs if i in set(test)]
+    st.markdown(f'<div class="section-title">추천 검증 <small>독자 {uid[:8]}…</small></div>', unsafe_allow_html=True)
+    st.caption("이 독자가 리뷰를 남긴 순서대로, 앞의 80%만 보고 추천 20개를 만든 뒤 "
+               "뒤의 20%(실제로 나중에 본 만화)를 몇 개 맞혔는지 확인해요. "
+               "함께 본 만화 점수도 모든 독자의 앞 80% 기록으로만 계산했어요.")
+    m = st.columns(4)
+    m[0].metric("나중에 실제로 본 만화", f"{len(test)}개")
+    m[1].metric(f"추천 20개 중 맞힘 (재현율 {e['recall']:.0%})", f"{len(hits)}개")
+    m[2].metric(f"인기순 20개 중 맞힘 (재현율 {e['recall_pop']:.0%})", f"{len(set(test) & set(pop))}개")
+    if sm:
+        m[3].metric("전체 독자 평균 (Recall@20)", f"{sm['recall_cf']:.1%}",
+                    f"인기순 {sm['recall_pop']:.1%} 대비 ×{sm['ratio']}")
+    t1, t2, t3 = st.tabs([f"① 이 독자의 취향 (예전 리뷰 {len(e['train'])}개)",
+                          f"② 추천 20개 (맞힘 {len(hits)})",
+                          f"③ 놓친 만화 ({len(test) - len(hits)})"])
+    with t1:
+        st.caption("추천의 입력이 된 기록이에요. 최근에 쓴 리뷰부터 보여요.")
+        n = st.slider("보여 줄 개수", 5, max(5, len(e["train"])), min(15, len(e["train"])), key="ev_n")
+        review_rows(uid, e["train"][::-1][:n])
+    with t2:
+        st.caption("✅ 표시는 이 독자가 실제로 나중에 본 만화예요. 맞힌 만화 아래에는 실제 리뷰가 나와요.")
+        reasons = {}
+        for i in recs:
+            w = rec.why(i, e["train"])
+            reasons[i] = ("✅ 실제로 나중에 봄" if i in set(test) else "") + (f" · {w} 독자들이 함께 봄" if w else "")
+        grid(recs, "ev", reasons)
+        if hits:
+            st.markdown('<div class="section-title">맞힌 만화에 이 독자가 남긴 리뷰</div>', unsafe_allow_html=True)
+            review_rows(uid, hits, {i: "✅" for i in hits})
+    with t3:
+        st.caption("나중에 실제로 봤지만 추천 20개에 들지 못한 만화예요. 어떤 취향을 놓쳤는지 볼 수 있어요.")
+        review_rows(uid, [i for i in test if i not in set(hits)])
+
+
 {"home": page_home, "recs": page_recs, "mine": page_mine, "detail": page_detail,
- "login": page_login}.get(ss.page, page_home)()
+ "login": page_login, "eval": page_eval}.get(ss.page, page_home)()
