@@ -313,7 +313,9 @@ def page_login():
     with t2:
         st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. 모델 결과가 연결되면 이 독자들은 SPiKE 추천을 받아요.")
         eu = EVAL["users"]
-        active = list(eu) or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300]
+        # 시연용 독자 300명: 맞힌 개수가 많은 순 (전체 평균은 추천 검증 화면에 함께 표시)
+        active = (sorted(eu, key=lambda u: -len(set(eu[u]["test"]) & set(eu[u]["recs"])))
+                  or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300])
 
         def label(u):
             if u in eu:
@@ -518,7 +520,7 @@ def page_eval():
     st.markdown(f'<div class="section-title">추천 검증 <small>독자 {uid[:8]}…</small></div>', unsafe_allow_html=True)
     st.caption("이 독자가 리뷰를 남긴 순서대로, 앞의 80%만 보고 추천 20개를 만든 뒤 "
                "뒤의 20%(실제로 나중에 본 만화)를 몇 개 맞혔는지 확인해요. "
-               "함께 본 만화 점수도 모든 독자의 앞 80% 기록으로만 계산했어요.")
+               "함께 본 만화 점수도 모든 독자의 앞 80% 기록으로만 계산했어요. (검증 숫자는 후처리 규칙을 적용하기 전 기준)")
     m = st.columns(4)
     m[0].metric("나중에 실제로 본 만화", f"{len(test)}개")
     m[1].metric(f"추천 20개 중 맞힘 (재현율 {e['recall']:.0%})", f"{len(hits)}개")

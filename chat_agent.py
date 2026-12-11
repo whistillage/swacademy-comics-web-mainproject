@@ -35,7 +35,7 @@ KO_TITLES = {  # 한국어로 많이 부르는 제목 → 데이터 속 영어 �
     "강철의 연금술사": "Fullmetal Alchemist", "강철의연금술사": "Fullmetal Alchemist", "사가": "Saga",
     "왓치맨": "Watchmen", "페어리테일": "Fairy Tail", "페어리 테일": "Fairy Tail", "원펀맨": "One-Punch Man",
     "드래곤볼": "Dragon Ball", "흑집사": "Black Butler", "바쿠만": "Bakuman", "청의 엑소시스트": "Blue Exorcist",
-    "워킹데드": "The Walking Dead", "워킹 데드": "The Walking Dead", "배트맨": "Batman", "스파이더맨": "Spider-Man",
+    "워킹데드": "The Walking Dead", "워킹 데드": "The Walking Dead", "배트맨": "Batman", "스파이더맨": "Ultimate Spider-Man",
     "엑스맨": "X-Men", "샌드맨": "The Sandman", "헬보이": "Hellboy", "요츠바랑": "Yotsuba&!", "나나": "Nana",
     "풀메탈": "Fullmetal Alchemist", "도쿄구울": "Tokyo Ghoul", "도쿄 구울": "Tokyo Ghoul", "베르세르크": "Berserk",
     "아키라": "Akira", "마우스": "Maus", "페르세폴리스": "Persepolis", "니모나": "Nimona", "미즈 마블": "Ms. Marvel",
