@@ -1,0 +1,384 @@
+"""만화 추천 웹페이지 (실전프로젝트 · comics 도메인)
+
+실행: streamlit run app.py
+데이터: data/ 폴더 (깃허브에는 올리지 않음, README 참고)
+"""
+import html
+import json
+import os
+
+import streamlit as st
+
+from recommender import DATA_DIR, Recommender
+
+st.set_page_config(page_title="코믹픽 · 만화 추천", page_icon="📚", layout="wide")
+
+GREEN = "#00C35A"
+PER_PAGE = 20
+USERS_PATH = os.path.join(DATA_DIR, "users.json")
+
+# ---------------------------------------------------------------- 디자인
+st.markdown(f"""
+<style>
+.block-container {{padding-top: 3.2rem; max-width: 1250px;}}
+.logo {{font-size: 30px; font-weight: 900; letter-spacing: -1px;}}
+.logo span {{color: {GREEN};}}
+.card-cover {{width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px;
+             background: #eee; display: block;}}
+.nocover {{width: 100%; aspect-ratio: 3/4; border-radius: 4px; display: flex; align-items: center;
+          justify-content: center; text-align: center; padding: 10px; color: white; font-weight: 700;
+          font-size: 15px; box-sizing: border-box;}}
+.card-title {{font-weight: 700; font-size: 15px; margin-top: 6px; line-height: 1.3;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+.card-author {{color: #666; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+.card-star {{color: #999; font-size: 13px;}}
+.reason {{color: {GREEN}; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+.section-title {{font-size: 22px; font-weight: 800; margin: 10px 0 4px 0;}}
+.section-title small {{font-size: 14px; color: #888; font-weight: 400;}}
+.rank-row {{display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0;}}
+.rank-row img, .rank-row .mini {{width: 56px; height: 72px; object-fit: cover; border-radius: 3px; background: #ddd;}}
+.rank-num {{font-size: 20px; font-weight: 800; width: 24px; text-align: center;}}
+.rank-title {{font-weight: 700; font-size: 14px;}}
+.rank-author {{color: #666; font-size: 12px;}}
+.tag {{display: inline-block; background: #f2f2f2; border-radius: 14px; padding: 3px 10px; margin: 2px;
+      font-size: 13px;}}
+.source-badge {{display: inline-block; background: #e9fbf1; color: {GREEN}; border-radius: 4px;
+               padding: 2px 8px; font-size: 13px; font-weight: 700;}}
+div.stButton > button {{border-radius: 18px;}}
+div.stButton > button[kind="primary"] {{background: {GREEN}; border-color: {GREEN};}}
+</style>
+""", unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- 데이터
+@st.cache_resource
+def get_rec():
+    return Recommender()
+
+
+rec = get_rec()
+ITEMS = rec.items
+if not ITEMS:
+    st.error("data/items.json 이 없어요. README의 '데이터 넣기'를 먼저 해 주세요.")
+    st.stop()
+
+# 굿리즈의 큰 장르 분류(어린이·역사·전기·논픽션·시)는 부정확한 경우가 많아 화면에서는 숨김 (예: Saga에 #어린이)
+HIDE_TAGS = {"어린이", "역사·전기", "논픽션", "시"}
+for it in ITEMS.values():
+    it["tags"] = [t for t in it["tags"] if t not in HIDE_TAGS]
+ALL_TAGS = []
+for it in ITEMS.values():
+    for t in it["tags"]:
+        if t not in ALL_TAGS:
+            ALL_TAGS.append(t)
+TAG_ORDER = ["로맨스", "판타지", "액션", "모험", "개그", "일상", "스릴러", "공포", "SF", "슈퍼히어로", "초자연",
+             "범죄·느와르", "디스토피아", "좀비", "순정만화", "소년만화", "청년만화", "한국만화", "마블", "DC"]
+MAIN_TAGS = [t for t in TAG_ORDER if t in ALL_TAGS]
+EXTRA_TAGS = sorted(t for t in ALL_TAGS if t not in TAG_ORDER)
+
+
+def load_users():
+    if os.path.exists(USERS_PATH):
+        with open(USERS_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def save_users(users):
+    with open(USERS_PATH, "w", encoding="utf-8") as f:
+        json.dump(users, f, ensure_ascii=False, indent=1)
+
+
+ss = st.session_state
+ss.setdefault("page", "home")      # home / detail / mine / login
+ss.setdefault("item", None)
+ss.setdefault("user", None)        # {"id":..., "kind": "new" | "reader"}
+ss.setdefault("tag", "전체")
+ss.setdefault("sort", "인기순")
+ss.setdefault("shown", PER_PAGE)
+ss.setdefault("query", "")
+ss.setdefault("pm", "전체")
+ss.setdefault("px", None)
+
+
+def go(page, item=None):
+    ss.page = page
+    ss.item = item
+
+
+def pick_main():
+    ss.tag, ss.px, ss.shown = ss.pm or "전체", None, PER_PAGE
+
+
+def pick_extra():
+    if ss.px:
+        ss.tag, ss.pm, ss.shown = ss.px, None, PER_PAGE
+
+
+def my_seen():
+    u = ss.user
+    if not u:
+        return []
+    if u["kind"] == "reader":
+        return ss.setdefault("reader_seen", list(rec.readers.get(u["id"], [])))
+    return load_users().get(u["id"], {}).get("seen", [])
+
+
+def set_seen(seen):
+    u = ss.user
+    if u["kind"] == "reader":       # 데이터 속 독자는 체험용이라 이번 접속에서만 바뀜
+        ss.reader_seen = seen
+        return
+    users = load_users()
+    users.setdefault(u["id"], {})["seen"] = seen
+    save_users(users)
+
+
+def color_of(text):
+    palette = ["#4a6fa5", "#b5485d", "#3d8c6e", "#8a5ab5", "#c27c2c", "#2f7f9e", "#6b6b6b"]
+    return palette[sum(map(ord, text)) % len(palette)]
+
+
+def cover_html(it, cls="card-cover"):
+    if it.get("cover"):
+        return f'<img class="{cls}" src="{html.escape(it["cover"])}" loading="lazy">'
+    return f'<div class="nocover" style="background:{color_of(it["title"])}">{html.escape(it["title"][:40])}</div>'
+
+
+def stars(it):
+    return f'★ {it["rating"]:.2f}' if it.get("rating") else "★ -"
+
+
+def card(col, iid, key, reason=None):
+    it = ITEMS[iid]
+    with col:
+        st.markdown(cover_html(it), unsafe_allow_html=True)
+        author = ", ".join(it["authors"][:2]) or "작가 미상"
+        extra = f'<div class="reason">▶ {html.escape(reason)}</div>' if reason else ""
+        st.markdown(f'<div class="card-title" title="{html.escape(it["title"])}">{html.escape(it["title"])}</div>'
+                    f'<div class="card-author">{html.escape(author)}</div>'
+                    f'<div class="card-star">{stars(it)} · 리뷰 {it["n_reviews"]:,}</div>{extra}',
+                    unsafe_allow_html=True)
+        st.button("보기", key=key, on_click=go, args=("detail", iid), use_container_width=True)
+
+
+def grid(ids, prefix, reasons=None, cols=5):
+    for r in range(0, len(ids), cols):
+        cs = st.columns(cols)
+        for c, iid in zip(cs, ids[r:r + cols]):
+            card(c, iid, f"{prefix}_{iid}", (reasons or {}).get(iid))
+
+
+def ranking(title, ids):
+    st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
+    rows = []
+    for n, iid in enumerate(ids, 1):
+        it = ITEMS[iid]
+        img = (f'<img src="{html.escape(it["cover"])}">' if it.get("cover")
+               else f'<div class="mini" style="background:{color_of(it["title"])}"></div>')
+        rows.append(f'<div class="rank-row">{img}<div class="rank-num">{n}</div><div>'
+                    f'<div class="rank-title">{html.escape(it["title"])}</div>'
+                    f'<div class="rank-author">{html.escape(", ".join(it["authors"][:2]))}</div></div></div>')
+    st.markdown("".join(rows), unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- 맨 위 (로고·검색·로그인)
+top = st.columns([2.2, 4, 2.2])
+with top[0]:
+    st.markdown('<div class="logo"><span>코믹</span>픽</div>', unsafe_allow_html=True)
+with top[1]:
+    q = st.text_input("검색", value=ss.query, placeholder="제목/작가로 검색할 수 있습니다.",
+                      label_visibility="collapsed")
+    if q != ss.query:
+        ss.query, ss.shown = q, PER_PAGE
+        go("home")
+with top[2]:
+    if ss.user:
+        label = ss.user["id"] if ss.user["kind"] == "new" else "독자 " + ss.user["id"][:6]
+        c1, c2 = st.columns([3, 2])
+        c1.markdown(f"👤 **{html.escape(label)}**")
+        if c2.button("로그아웃"):
+            ss.user = None
+            ss.pop("reader_seen", None)
+            go("home")
+            st.rerun()
+    else:
+        st.button("로그인", on_click=go, args=("login",), type="primary")
+
+nav = st.columns([1, 1, 1, 7])
+nav[0].button("홈", on_click=go, args=("home",), type="primary" if ss.page == "home" else "secondary")
+nav[1].button("추천", on_click=go, args=("recs",), type="primary" if ss.page == "recs" else "secondary")
+nav[2].button("내 서재", on_click=go, args=("mine",), type="primary" if ss.page == "mine" else "secondary")
+st.divider()
+
+
+# ---------------------------------------------------------------- 로그인
+def page_login():
+    st.markdown('<div class="section-title">로그인</div>', unsafe_allow_html=True)
+    t1, t2 = st.tabs(["내 아이디로 시작", "데이터 속 독자로 체험"])
+    with t1:
+        st.caption("아이디만 입력하면 돼요. 처음 쓰는 아이디는 새로 만들어져요. (비밀번호 없는 시연용)")
+        uid = st.text_input("아이디", key="login_id", max_chars=20)
+        if st.button("시작하기", type="primary") and uid.strip():
+            users = load_users()
+            is_new = uid.strip() not in users
+            users.setdefault(uid.strip(), {"seen": []})
+            save_users(users)
+            ss.user = {"id": uid.strip(), "kind": "new"}
+            go("mine" if is_new else "recs")
+            st.rerun()
+    with t2:
+        st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. 모델 결과가 연결되면 이 독자들은 SPiKE 추천을 받아요.")
+        active = sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300]
+        pick = st.selectbox("독자 선택", active,
+                            format_func=lambda u: f"{u[:8]}…  (본 만화 {len(rec.readers[u])}개)")
+        if st.button("이 독자로 보기", type="primary"):
+            ss.user = {"id": pick, "kind": "reader"}
+            ss.pop("reader_seen", None)
+            go("recs")
+            st.rerun()
+
+
+# ---------------------------------------------------------------- 홈 (장르 태그 + 표지 격자 + 인기 순위)
+def page_home():
+    main, side = st.columns([7, 3], gap="large")
+    with main:
+        if ss.query:
+            ql = ss.query.lower()
+            ids = [i for i in rec.order_popular
+                   if ql in ITEMS[i]["title"].lower() or any(ql in a.lower() for a in ITEMS[i]["authors"])]
+            st.markdown(f'<div class="section-title">"{html.escape(ss.query)}" 검색 결과 '
+                        f'<small>총 {len(ids):,}</small></div>', unsafe_allow_html=True)
+        else:
+            st.pills("장르", ["전체"] + MAIN_TAGS, key="pm", on_change=pick_main, label_visibility="collapsed")
+            with st.expander("다른 태그 더보기"):
+                st.pills("다른 태그", EXTRA_TAGS, key="px", on_change=pick_extra, label_visibility="collapsed")
+            ids = [i for i in rec.order_popular if ss.tag == "전체" or ss.tag in ITEMS[i]["tags"]]
+            sorts = ["인기순", "별점순", "최신순"] + (["추천순"] if ss.user else [])
+            h1, h2 = st.columns([3, 2])
+            h1.markdown(f'<div class="section-title">#{ss.tag} <small>총 {len(ids):,}</small></div>',
+                        unsafe_allow_html=True)
+            with h2:
+                srt = st.radio("정렬", sorts, horizontal=True, label_visibility="collapsed",
+                               index=sorts.index(ss.sort) if ss.sort in sorts else 0)
+            ss.sort = srt
+            if srt == "별점순":
+                ids = sorted(ids, key=lambda i: -(ITEMS[i]["rating"] or 0) if ITEMS[i]["n_reviews"] >= 20 else 0)
+            elif srt == "최신순":
+                ids = sorted(ids, key=lambda i: -(ITEMS[i]["year"] or 0))
+            elif srt == "추천순":   # ← 모델 결과가 들어가는 자리
+                seen = my_seen()
+                ranked, _ = rec.recommend(seen, ss.user["id"], k=len(ITEMS))
+                pos = {i: n for n, i in enumerate(ranked)}
+                ids = sorted([i for i in ids if i not in set(seen)], key=lambda i: pos.get(i, 10 ** 6))
+        grid(ids[:ss.shown], "home")
+        if len(ids) > ss.shown and st.button("더보기", use_container_width=True):
+            ss.shown += PER_PAGE
+            st.rerun()
+    with side:
+        ranking("실시간 인기 만화", rec.order_popular[:10] if ss.query or ss.tag == "전체"
+                else [i for i in rec.order_popular if ss.tag in ITEMS[i]["tags"]][:10])
+
+
+# ---------------------------------------------------------------- 추천
+def page_recs():
+    if not ss.user:
+        st.info("로그인하면 내가 본 만화를 바탕으로 아직 안 본 만화를 추천해 드려요.")
+        st.button("로그인하러 가기", on_click=go, args=("login",), type="primary")
+        return
+    seen = my_seen()
+    ids, source = rec.recommend(seen, ss.user["id"], k=20)
+    st.markdown(f'<div class="section-title">나를 위한 추천 만화</div>'
+                f'<span class="source-badge">{html.escape(source)}</span>', unsafe_allow_html=True)
+    st.caption(f"내가 본 만화 {len(seen)}개를 바탕으로, 아직 보지 않은 만화만 골랐어요.")
+    reasons = {}
+    for i in ids:
+        w = rec.why(i, seen)
+        if w:
+            reasons[i] = f"{w} 독자들이 함께 봄"
+    grid(ids, "rec", reasons)
+
+
+# ---------------------------------------------------------------- 내 서재 (본 만화 넣기)
+def page_mine():
+    if not ss.user:
+        st.info("로그인하면 내가 본 만화를 넣을 수 있어요.")
+        st.button("로그인하러 가기", on_click=go, args=("login",), type="primary")
+        return
+    seen = my_seen()
+    st.markdown(f'<div class="section-title">내 서재 <small>본 만화 {len(seen)}개</small></div>',
+                unsafe_allow_html=True)
+    if ss.user["kind"] == "reader":
+        st.caption("데이터 속 독자의 실제 기록이에요. 여기서 바꾼 내용은 이번 접속에서만 유지돼요.")
+    add = st.multiselect("본 만화 추가 (제목을 입력해 찾기)",
+                         [i for i in rec.order_popular if i not in set(seen)],
+                         format_func=lambda i: f'{ITEMS[i]["title"]} — {", ".join(ITEMS[i]["authors"][:1])}',
+                         placeholder="예: Naruto, Saga, Watchmen")
+    if st.button("서재에 추가", type="primary", disabled=not add):
+        set_seen(seen + add)
+        st.rerun()
+    if not seen:
+        st.write("아직 넣은 만화가 없어요. 위에서 본 만화를 3개 이상 넣으면 추천이 정확해져요.")
+        st.markdown('<div class="section-title">인기 만화에서 골라 보세요</div>', unsafe_allow_html=True)
+        grid(rec.order_popular[:10], "pop")
+        return
+    recent = seen[::-1][:ss.setdefault("mine_shown", 30)]   # 최근에 넣은 순서로 30개씩
+    for r in range(0, len(recent), 5):
+        cs = st.columns(5)
+        for c, iid in zip(cs, recent[r:r + 5]):
+            if iid not in ITEMS:
+                continue
+            with c:
+                st.markdown(cover_html(ITEMS[iid]) +
+                            f'<div class="card-title">{html.escape(ITEMS[iid]["title"])}</div>',
+                            unsafe_allow_html=True)
+                b1, b2 = st.columns(2)
+                b1.button("보기", key=f"mine_v_{iid}", on_click=go, args=("detail", iid))
+                if b2.button("빼기", key=f"mine_d_{iid}"):
+                    set_seen([s for s in seen if s != iid])
+                    st.rerun()
+    if len(seen) > len(recent) and st.button("서재 더보기", use_container_width=True):
+        ss.mine_shown += 30
+        st.rerun()
+
+
+# ---------------------------------------------------------------- 만화 상세
+def page_detail():
+    iid = ss.item
+    if iid not in ITEMS:
+        go("home")
+        st.rerun()
+    it = ITEMS[iid]
+    left, right = st.columns([1, 3], gap="large")
+    with left:
+        st.markdown(cover_html(it), unsafe_allow_html=True)
+    with right:
+        st.markdown(f"## {html.escape(it['title'])}")
+        st.markdown(f"**{html.escape(', '.join(it['authors']) or '작가 미상')}**")
+        kind = "시리즈" if it["kind"] == "series" else "단행본"
+        st.markdown(f"{stars(it)} &nbsp;·&nbsp; 리뷰 {it['n_reviews']:,} &nbsp;·&nbsp; {kind}"
+                    + (f" &nbsp;·&nbsp; {it['year']}" if it.get("year") else ""), unsafe_allow_html=True)
+        st.markdown("".join(f'<span class="tag">#{html.escape(t)}</span>' for t in it["tags"]),
+                    unsafe_allow_html=True)
+        if it.get("desc"):
+            st.write(it["desc"])
+        if ss.user:
+            seen = my_seen()
+            if iid in seen:
+                st.success("내 서재에 있는 만화예요.")
+            elif st.button("봤어요 · 내 서재에 추가", type="primary"):
+                set_seen(seen + [iid])
+                st.rerun()
+        else:
+            st.caption("로그인하면 이 만화를 내 서재에 넣을 수 있어요.")
+        st.button("← 목록으로", on_click=go, args=("home",))
+    st.markdown('<div class="section-title">이 만화를 본 독자들이 함께 본 만화</div>', unsafe_allow_html=True)
+    sims = [i for i in rec.similar(iid, 15) if i not in set(my_seen())][:10]
+    if sims:
+        grid(sims, "sim")
+    else:
+        st.write("함께 본 기록이 아직 부족해요.")
+
+
+{"home": page_home, "recs": page_recs, "mine": page_mine, "detail": page_detail,
+ "login": page_login}.get(ss.page, page_home)()
