@@ -9,6 +9,11 @@ import os
 
 import streamlit as st
 
+import time
+
+import rec_agent
+from a2a_client import A2AClient
+from chat_agent import ChatAgent
 from recommender import DATA_DIR, Recommender
 
 st.set_page_config(page_title="코믹픽 · 만화 추천", page_icon="📚", layout="wide")
@@ -47,11 +52,14 @@ st.markdown(f"""
 .rv-title {{font-weight: 700; font-size: 14px;}}
 .rv-meta {{color: #999; font-size: 12px;}}
 .rv-text {{font-size: 13px; color: #333; margin-top: 3px;}}
+.mini-cover {{width: 48px; height: 64px; object-fit: cover; border-radius: 3px; flex: none;}}
+.rv-row .nocover {{width: 48px; height: 64px; flex: none; font-size: 8px; padding: 2px;}}
 .hit {{color: {GREEN}; font-weight: 800; font-size: 13px;}}
 .miss {{color: #bbb; font-size: 13px;}}
 .source-badge {{display: inline-block; background: #e9fbf1; color: {GREEN}; border-radius: 4px;
                padding: 2px 8px; font-size: 13px; font-weight: 700;}}
-div.stButton > button {{border-radius: 18px;}}
+div.stButton > button {{border-radius: 18px; white-space: nowrap;}}
+div.stButton > button p {{white-space: nowrap;}}
 div.stButton > button[kind="primary"] {{background: {GREEN}; border-color: {GREEN};}}
 </style>
 """, unsafe_allow_html=True)
@@ -78,6 +86,23 @@ def get_eval():
 
 
 EVAL, REVIEWS = get_eval()
+
+
+@st.cache_resource
+def get_bot():
+    url = os.environ.get("REC_AGENT_URL")
+    if not url:
+        rec_agent.start_server(rec, port=9101)   # 내장 임시 추천 에이전트 (A2A 서버)
+        url = "http://localhost:9101"
+
+    def fallback(data):
+        if data.get("skill") == "similar":
+            return rec.similar(data["item_id"], data.get("k", 6)), "이 만화를 본 독자들이 함께 본 만화"
+        return rec.recommend(data.get("seen", []), data.get("user_id"), k=data.get("k", 6))
+    return ChatAgent(rec.items, A2AClient(url), fallback), url
+
+
+BOT, REC_AGENT_URL = get_bot()
 ITEMS = rec.items
 if not ITEMS:
     st.error("data/items.json 이 없어요. README의 '데이터 넣기'를 먼저 해 주세요.")
@@ -155,6 +180,42 @@ def set_seen(seen):
     save_users(users)
 
 
+def my_reviews():
+    """{만화 id: {"rating", "text", "ts"}} — 데이터 속 독자는 실제 리뷰 + 이번 접속에서 쓴 리뷰"""
+    u = ss.user
+    if not u:
+        return {}
+    if u["kind"] == "reader":
+        base = {i: {"rating": r, "text": t, "ts": ts} for i, (r, t, ts) in REVIEWS.get(u["id"], {}).items()}
+        base.update(ss.setdefault("reader_reviews", {}))
+        return base
+    return load_users().get(u["id"], {}).get("reviews", {})
+
+
+def save_review(iid, rating, text):
+    u = ss.user
+    review = {"rating": rating, "text": text.strip(), "ts": int(time.time())}
+    if u["kind"] == "reader":
+        ss.setdefault("reader_reviews", {})[iid] = review
+    else:
+        users = load_users()
+        users.setdefault(u["id"], {}).setdefault("reviews", {})[iid] = review
+        save_users(users)
+    seen = my_seen()
+    if iid not in seen:
+        set_seen(seen + [iid])
+
+
+def delete_review(iid):
+    u = ss.user
+    if u["kind"] == "reader":
+        ss.setdefault("reader_reviews", {}).pop(iid, None)
+    else:
+        users = load_users()
+        users.get(u["id"], {}).get("reviews", {}).pop(iid, None)
+        save_users(users)
+
+
 def color_of(text):
     palette = ["#4a6fa5", "#b5485d", "#3d8c6e", "#8a5ab5", "#c27c2c", "#2f7f9e", "#6b6b6b"]
     return palette[sum(map(ord, text)) % len(palette)]
@@ -220,17 +281,17 @@ with top[2]:
         c1.markdown(f"👤 **{html.escape(label)}**")
         if c2.button("로그아웃"):
             ss.user = None
-            ss.pop("reader_seen", None)
+            for key in ("reader_seen", "reader_reviews", "chat"):
+                ss.pop(key, None)
             go("home")
             st.rerun()
     else:
         st.button("로그인", on_click=go, args=("login",), type="primary")
 
-nav = st.columns([1, 1, 1.2, 1.6, 5.2])
-nav[0].button("홈", on_click=go, args=("home",), type="primary" if ss.page == "home" else "secondary")
-nav[1].button("추천", on_click=go, args=("recs",), type="primary" if ss.page == "recs" else "secondary")
-nav[2].button("내 서재", on_click=go, args=("mine",), type="primary" if ss.page == "mine" else "secondary")
-nav[3].button("추천 검증", on_click=go, args=("eval",), type="primary" if ss.page == "eval" else "secondary")
+nav = st.columns([1, 1, 1.2, 1.5, 1.5, 3.8])
+for col, (label, page) in zip(nav, [("홈", "home"), ("추천", "recs"), ("챗봇", "chat"),
+                                    ("마이페이지", "mine"), ("추천 검증", "eval")]):
+    col.button(label, on_click=go, args=(page,), type="primary" if ss.page == page else "secondary")
 st.divider()
 
 
@@ -328,7 +389,7 @@ def page_recs():
 
 
 # ---------------------------------------------------------------- 내 서재 (본 만화 넣기)
-def page_mine():
+def page_library():
     if not ss.user:
         st.info("로그인하면 내가 본 만화를 넣을 수 있어요.")
         st.button("로그인하러 가기", on_click=go, args=("login",), type="primary")
@@ -397,8 +458,24 @@ def page_detail():
             elif st.button("봤어요 · 내 서재에 추가", type="primary"):
                 set_seen(seen + [iid])
                 st.rerun()
+            mine = my_reviews().get(iid)
+            with st.expander("✏️ 리뷰 수정하기" if mine else "✏️ 별점·리뷰 남기기", expanded=not mine):
+                with st.form(f"review_{iid}"):
+                    stars_in = st.select_slider("별점", options=[1, 2, 3, 4, 5],
+                                                value=int(round(mine["rating"])) if mine and mine.get("rating") else 4,
+                                                format_func=lambda x: "★" * x)
+                    text_in = st.text_area("리뷰", value=mine["text"] if mine else "", max_chars=2000,
+                                           placeholder="이 만화 어땠나요?")
+                    if st.form_submit_button("리뷰 저장", type="primary"):
+                        save_review(iid, stars_in, text_in)
+                        st.rerun()
+            if mine:
+                st.markdown(f'<div class="rv-row"><div><div class="rv-title">내 리뷰 '
+                            f'{"★" * int(round(mine["rating"])) if mine.get("rating") else ""}</div>'
+                            f'<div class="rv-text">{html.escape(mine.get("text", ""))}</div></div></div>',
+                            unsafe_allow_html=True)
         else:
-            st.caption("로그인하면 이 만화를 내 서재에 넣을 수 있어요.")
+            st.caption("로그인하면 이 만화를 내 서재에 넣고 리뷰를 남길 수 있어요.")
         st.button("← 목록으로", on_click=go, args=("home",))
     st.markdown('<div class="section-title">이 만화를 본 독자들이 함께 본 만화</div>', unsafe_allow_html=True)
     sims = [i for i in rec.similar(iid, 15) if i not in set(my_seen())][:10]
@@ -471,5 +548,66 @@ def page_eval():
         review_rows(uid, [i for i in test if i not in set(hits)])
 
 
+def page_mine():
+    if not ss.user:
+        st.info("로그인하면 마이페이지에서 내 서재와 내 리뷰를 볼 수 있어요.")
+        st.button("로그인하러 가기", on_click=go, args=("login",), type="primary", key="mine_login")
+        return
+    revs = my_reviews()
+    t1, t2 = st.tabs(["📚 내 서재", f"✏️ 내 리뷰 ({len(revs)})"])
+    with t1:
+        page_library()
+    with t2:
+        if not revs:
+            st.write("아직 쓴 리뷰가 없어요. 만화 상세 화면에서 별점과 리뷰를 남겨 보세요.")
+            return
+        order = sorted(revs, key=lambda i: -(revs[i].get("ts") or 0))
+        for iid in order[:ss.setdefault("rev_shown", 20)]:
+            it = ITEMS.get(iid)
+            if not it:
+                continue
+            r = revs[iid]
+            c1, c2 = st.columns([8, 2])
+            c1.markdown(f'<div class="rv-row">{cover_html(it, "mini-cover")}<div>'
+                        f'<div class="rv-title">{html.escape(it["title"])} '
+                        f'<span class="hit">{"★" * int(round(r["rating"])) if r.get("rating") else ""}</span></div>'
+                        f'<div class="rv-meta">{time.strftime("%Y-%m-%d", time.localtime(r["ts"])) if r.get("ts") else ""}</div>'
+                        f'<div class="rv-text">{html.escape(r.get("text", ""))}</div></div></div>',
+                        unsafe_allow_html=True)
+            c2.button("보기", key=f"rv_v_{iid}", on_click=go, args=("detail", iid))
+            if c2.button("삭제", key=f"rv_d_{iid}"):
+                delete_review(iid)
+                st.rerun()
+        if len(order) > ss.rev_shown and st.button("리뷰 더보기", use_container_width=True):
+            ss.rev_shown += 20
+            st.rerun()
+
+
+# ---------------------------------------------------------------- 챗봇 (웹사이트 에이전트 ↔ 추천 에이전트, A2A)
+def page_chat():
+    st.markdown('<div class="section-title">만화 추천 챗봇</div>', unsafe_allow_html=True)
+    st.caption(f"챗봇(웹사이트 에이전트)이 추천 에이전트({REC_AGENT_URL})에게 A2A로 물어보고 답해요. "
+               "예: \"나루토 같은 만화 추천해줘\", \"로맨스 만화 추천해줘\", \"Saga 어떤 만화야?\", \"원피스 봤어\"")
+    chat = ss.setdefault("chat", [])
+    for n, m in enumerate(chat):
+        with st.chat_message(m["role"]):
+            st.markdown(m["text"])
+            if m.get("items"):
+                grid(m["items"], f"chat{n}", cols=6)
+            if m.get("trace"):
+                with st.expander("🔗 A2A 메시지 보기 (웹사이트 에이전트 ↔ 추천 에이전트)"):
+                    st.json(m["trace"])
+    q = st.chat_input("만화에 대해 물어보세요")
+    if q:
+        chat.append({"role": "user", "text": q})
+        r = BOT.reply(q, ss.user["id"] if ss.user else None, my_seen())
+        if r["action"] and r["action"][0] == "add_seen" and ss.user:
+            seen = my_seen()
+            if r["action"][1] not in seen:
+                set_seen(seen + [r["action"][1]])
+        chat.append({"role": "assistant", "text": r["text"], "items": r["items"], "trace": r["trace"]})
+        st.rerun()
+
+
 {"home": page_home, "recs": page_recs, "mine": page_mine, "detail": page_detail,
- "login": page_login, "eval": page_eval}.get(ss.page, page_home)()
+ "login": page_login, "eval": page_eval, "chat": page_chat}.get(ss.page, page_home)()
