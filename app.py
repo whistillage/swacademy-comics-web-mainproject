@@ -7,12 +7,11 @@ import html
 import json
 import os
 
-import streamlit as st
-
 import time
 
-import rec_agent
-from a2a_client import A2AClient
+import streamlit as st
+
+import spike
 from chat_agent import ChatAgent
 from recommender import DATA_DIR, Recommender
 
@@ -58,6 +57,8 @@ st.markdown(f"""
 .miss {{color: #bbb; font-size: 13px;}}
 .source-badge {{display: inline-block; background: #e9fbf1; color: {GREEN}; border-radius: 4px;
                padding: 2px 8px; font-size: 13px; font-weight: 700;}}
+.fallback-badge {{display: inline-block; background: #fff3e0; color: #b26a00; border-radius: 4px;
+                 padding: 2px 8px; font-size: 13px; font-weight: 700;}}
 div.stButton > button {{border-radius: 18px; white-space: nowrap;}}
 div.stButton > button p {{white-space: nowrap;}}
 div.stButton > button[kind="primary"] {{background: {GREEN}; border-color: {GREEN};}}
@@ -82,7 +83,7 @@ def get_eval():
             return default
         with open(p, encoding="utf-8") as f:
             return json.load(f)
-    return load("eval.json", {"summary": {}, "users": {}}), load("reviews.json", {})
+    return load("eval_spike.json", {"summary": {}, "users": {}}), load("reviews.json", {})
 
 
 EVAL, REVIEWS = get_eval()
@@ -90,23 +91,16 @@ EVAL, REVIEWS = get_eval()
 
 @st.cache_resource
 def get_bot():
-    url = os.environ.get("REC_AGENT_URL")
-    if not url:
-        rec_agent.start_server(rec, port=9101)   # 내장 임시 추천 에이전트 (A2A 서버)
-        url = "http://localhost:9101"
-
-    def fallback(data):
-        if data.get("skill") == "similar":
-            return rec.similar(data["item_id"], data.get("k", 6)), "이 만화를 본 독자들이 함께 본 만화"
-        return rec.recommend(data.get("seen", []), data.get("user_id"), k=data.get("k", 6))
-    return ChatAgent(rec.items, A2AClient(url), fallback), url
+    return ChatAgent(rec.items, rec.order_popular, spike.AgentClient())
 
 
-BOT, REC_AGENT_URL = get_bot()
+BOT = get_bot()
 ITEMS = rec.items
 if not ITEMS:
     st.error("data/items.json 이 없어요. README의 '데이터 넣기'를 먼저 해 주세요.")
     st.stop()
+if not spike.KEY:
+    st.warning("SPiKE 접근 키(환경 변수 SPIKE_KEY)가 없어요. 추천은 대체 목록(인기순)으로 나오고, 챗봇은 추천하지 못해요.")
 
 # 굿리즈의 큰 장르 분류(어린이·역사·전기·논픽션·시)는 부정확한 경우가 많아 화면에서는 숨김 (예: Saga에 #어린이)
 HIDE_TAGS = {"어린이", "역사·전기", "논픽션", "시"}
@@ -159,6 +153,17 @@ def pick_main():
 def pick_extra():
     if ss.px:
         ss.tag, ss.pm, ss.shown = ss.px, None, PER_PAGE
+
+
+def reader_id():
+    """학습 데이터의 독자 id (데이터 속 독자로 로그인했을 때만). 새 아이디는 서재로 추천한다"""
+    return ss.user["id"] if ss.user and ss.user["kind"] == "reader" else None
+
+
+def badge(result):
+    """추천 목록이 어디서 왔는지: SPiKE 추천이면 초록, 대체 목록이면 주황"""
+    cls = "fallback-badge" if result.fallback else "source-badge"
+    return f'<span class="{cls}">{html.escape(result.source)}</span>'
 
 
 def my_seen():
@@ -281,7 +286,7 @@ with top[2]:
         c1.markdown(f"👤 **{html.escape(label)}**")
         if c2.button("로그아웃"):
             ss.user = None
-            for key in ("reader_seen", "reader_reviews", "chat"):
+            for key in ("reader_seen", "reader_reviews", "chat", "chat_conv"):
                 ss.pop(key, None)
             go("home")
             st.rerun()
@@ -311,17 +316,18 @@ def page_login():
             go("mine" if is_new else "recs")
             st.rerun()
     with t2:
-        st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. 모델 결과가 연결되면 이 독자들은 SPiKE 추천을 받아요.")
+        st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. SPiKE 모델의 학습 데이터에 있는 독자라 "
+                   "독서 기록 그대로 SPiKE 추천을 받아요.")
         eu = EVAL["users"]
-        # 시연용 독자 300명: 맞힌 개수가 많은 순 (전체 평균은 추천 검증 화면에 함께 표시)
-        active = (sorted(eu, key=lambda u: -len(set(eu[u]["test"]) & set(eu[u]["recs"])))
+        # 시연용 독자 300명: 시험 기록을 많이 맞힌 순 (전체 평균은 추천 검증 화면에 함께 표시)
+        active = (sorted(eu, key=lambda u: -eu[u]["hits"])
                   or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300])
 
         def label(u):
             if u in eu:
-                hits = len(set(eu[u]["test"]) & set(eu[u]["recs"]))
-                return f"{u[:8]}…  (리뷰 {len(rec.readers[u])}개 · 나중에 본 {len(eu[u]['test'])}개 중 {hits}개 맞힘)"
-            return f"{u[:8]}…  (본 만화 {len(rec.readers[u])}개)"
+                return (f"{u[:8]}…  (리뷰 {len(rec.readers.get(u, []))}개 · 시험 기록 {len(eu[u]['test'])}개 중 "
+                        f"{eu[u]['hits']}개 맞힘)")
+            return f"{u[:8]}…  (본 만화 {len(rec.readers.get(u, []))}개)"
         pick = st.selectbox("독자 선택", active, format_func=label)
         if st.button("이 독자로 보기", type="primary"):
             ss.user = {"id": pick, "kind": "reader"}
@@ -357,11 +363,9 @@ def page_home():
                 ids = sorted(ids, key=lambda i: -(ITEMS[i]["rating"] or 0) if ITEMS[i]["n_reviews"] >= 20 else 0)
             elif srt == "최신순":
                 ids = sorted(ids, key=lambda i: -(ITEMS[i]["year"] or 0))
-            elif srt == "추천순":   # ← 모델 결과가 들어가는 자리
-                seen = my_seen()
-                ranked, _ = rec.recommend(seen, ss.user["id"], k=len(ITEMS))
-                pos = {i: n for n, i in enumerate(ranked)}
-                ids = sorted([i for i in ids if i not in set(seen)], key=lambda i: pos.get(i, 10 ** 6))
+            elif srt == "추천순":   # SPiKE: 태그 없음 → 추천 100개 + 인기순, 태그 → 그 태그의 만화에 점수
+                ids = rec.rank(ids, my_seen(), reader_id(), whole=ss.tag == "전체")
+                st.markdown(badge(ids), unsafe_allow_html=True)
         grid(ids[:ss.shown], "home")
         if len(ids) > ss.shown and st.button("더보기", use_container_width=True):
             ss.shown += PER_PAGE
@@ -378,16 +382,10 @@ def page_recs():
         st.button("로그인하러 가기", on_click=go, args=("login",), type="primary")
         return
     seen = my_seen()
-    ids, source = rec.recommend(seen, ss.user["id"], k=20)
-    st.markdown(f'<div class="section-title">나를 위한 추천 만화</div>'
-                f'<span class="source-badge">{html.escape(source)}</span>', unsafe_allow_html=True)
+    ids = rec.recommend(seen, reader_id(), k=20)
+    st.markdown(f'<div class="section-title">나를 위한 추천 만화</div>{badge(ids)}', unsafe_allow_html=True)
     st.caption(f"내가 본 만화 {len(seen)}개를 바탕으로, 아직 보지 않은 만화만 골랐어요.")
-    reasons = {}
-    for i in ids:
-        w = rec.why(i, seen)
-        if w:
-            reasons[i] = f"{w} 독자들이 함께 봄"
-    grid(ids, "rec", reasons)
+    grid(ids, "rec")
 
 
 # ---------------------------------------------------------------- 내 서재 (본 만화 넣기)
@@ -479,12 +477,13 @@ def page_detail():
         else:
             st.caption("로그인하면 이 만화를 내 서재에 넣고 리뷰를 남길 수 있어요.")
         st.button("← 목록으로", on_click=go, args=("home",))
-    st.markdown('<div class="section-title">이 만화를 본 독자들이 함께 본 만화</div>', unsafe_allow_html=True)
-    sims = [i for i in rec.similar(iid, 15) if i not in set(my_seen())][:10]
+    found = rec.similar(iid, 15)
+    st.markdown(f'<div class="section-title">이 만화와 비슷한 만화</div>{badge(found)}', unsafe_allow_html=True)
+    sims = [i for i in found if i not in set(my_seen())][:10]
     if sims:
         grid(sims, "sim")
     else:
-        st.write("함께 본 기록이 아직 부족해요.")
+        st.write("비슷한 만화를 찾지 못했어요.")
 
 
 # ---------------------------------------------------------------- 추천 검증 (데이터 속 독자)
@@ -510,43 +509,45 @@ def page_eval():
     eu, sm = EVAL["users"], EVAL["summary"]
     if not ss.user or ss.user["kind"] != "reader" or ss.user["id"] not in eu:
         st.markdown('<div class="section-title">추천 검증</div>', unsafe_allow_html=True)
-        st.info("로그인 → '데이터 속 독자로 체험'에서 독자를 고르면, 그 독자의 실제 리뷰로 추천이 맞았는지 볼 수 있어요.")
+        st.info("로그인 → '데이터 속 독자로 체험'에서 독자를 고르면, 모델이 학습 때 보지 못한 그 독자의 기록으로 "
+                "추천이 맞았는지 볼 수 있어요.")
         st.button("독자 고르러 가기", on_click=go, args=("login",), type="primary")
         return
     uid = ss.user["id"]
     e = eu[uid]
-    test, recs, pop = e["test"], e["recs"], e["pop"]
+    test = e["test"]
+    recs = rec.model_rank(uid, e["train"] + e["valid"], k=sm.get("k", 20))
     hits = [i for i in recs if i in set(test)]
-    st.markdown(f'<div class="section-title">추천 검증 <small>독자 {uid[:8]}…</small></div>', unsafe_allow_html=True)
-    st.caption("이 독자가 리뷰를 남긴 순서대로, 앞의 80%만 보고 추천 20개를 만든 뒤 "
-               "뒤의 20%(실제로 나중에 본 만화)를 몇 개 맞혔는지 확인해요. "
-               "함께 본 만화 점수도 모든 독자의 앞 80% 기록으로만 계산했어요. (검증 숫자는 후처리 규칙을 적용하기 전 기준)")
+    st.markdown(f'<div class="section-title">추천 검증 <small>독자 {uid[:8]}…</small></div>{badge(recs)}',
+                unsafe_allow_html=True)
+    st.caption("SPiKE 모델은 독자마다 기록을 무작위로 학습 70% · 검증 10% · 시험 20%로 나눠 학습했어요. "
+               "시험 기록은 모델이 학습 때 보지 못한 만화예요. 학습 기록을 바탕으로 SPiKE가 추천한 20개가 시험 기록을 "
+               "몇 개 맞혔는지 확인해요. (모델 점수 순서 그대로이고, 후처리 규칙은 적용하지 않았어요)")
+    if recs.fallback:
+        st.warning("지금은 추천 서버에 닿지 않아 검증할 수 없어요.")
+        return
     m = st.columns(4)
-    m[0].metric("나중에 실제로 본 만화", f"{len(test)}개")
-    m[1].metric(f"추천 20개 중 맞힘 (재현율 {e['recall']:.0%})", f"{len(hits)}개")
-    m[2].metric(f"인기순 20개 중 맞힘 (재현율 {e['recall_pop']:.0%})", f"{len(set(test) & set(pop))}개")
+    m[0].metric("시험 기록 (모델이 못 본 만화)", f"{len(test)}개")
+    m[1].metric(f"추천 20개 중 맞힘 (재현율 {len(hits) / max(1, len(test)):.0%})", f"{len(hits)}개")
+    m[2].metric("검증 기록 (조기 종료용, 추천에서 뺌)", f"{len(e['valid'])}개")
     if sm:
-        m[3].metric("전체 독자 평균 (Recall@20)", f"{sm['recall_cf']:.1%}",
+        m[3].metric(f"전체 독자 평균 (Recall@{sm['k']}, {sm['users']:,}명)", f"{sm['recall']:.1%}",
                     f"인기순 {sm['recall_pop']:.1%} 대비 ×{sm['ratio']}")
-    t1, t2, t3 = st.tabs([f"① 이 독자의 취향 (예전 리뷰 {len(e['train'])}개)",
+    t1, t2, t3 = st.tabs([f"① 이 독자의 취향 (학습 기록 {len(e['train'])}개)",
                           f"② 추천 20개 (맞힘 {len(hits)})",
                           f"③ 놓친 만화 ({len(test) - len(hits)})"])
     with t1:
-        st.caption("추천의 입력이 된 기록이에요. 최근에 쓴 리뷰부터 보여요.")
+        st.caption("추천의 바탕이 된 기록이에요 (모델이 학습한 기록). 최근에 쓴 리뷰부터 보여요.")
         n = st.slider("보여 줄 개수", 5, max(5, len(e["train"])), min(15, len(e["train"])), key="ev_n")
         review_rows(uid, e["train"][::-1][:n])
     with t2:
-        st.caption("✅ 표시는 이 독자가 실제로 나중에 본 만화예요. 맞힌 만화 아래에는 실제 리뷰가 나와요.")
-        reasons = {}
-        for i in recs:
-            w = rec.why(i, e["train"])
-            reasons[i] = ("✅ 실제로 나중에 봄" if i in set(test) else "") + (f" · {w} 독자들이 함께 봄" if w else "")
-        grid(recs, "ev", reasons)
+        st.caption("✅ 표시는 이 독자의 시험 기록에 있는 만화예요. 맞힌 만화 아래에는 실제 리뷰가 나와요.")
+        grid(recs, "ev", {i: "✅ 시험 기록에 있음" for i in hits})
         if hits:
             st.markdown('<div class="section-title">맞힌 만화에 이 독자가 남긴 리뷰</div>', unsafe_allow_html=True)
             review_rows(uid, hits, {i: "✅" for i in hits})
     with t3:
-        st.caption("나중에 실제로 봤지만 추천 20개에 들지 못한 만화예요. 어떤 취향을 놓쳤는지 볼 수 있어요.")
+        st.caption("시험 기록에 있지만 추천 20개에 들지 못한 만화예요. 어떤 취향을 놓쳤는지 볼 수 있어요.")
         review_rows(uid, [i for i in test if i not in set(hits)])
 
 
@@ -588,9 +589,11 @@ def page_mine():
 # ---------------------------------------------------------------- 챗봇 (웹사이트 에이전트 ↔ 추천 에이전트, A2A)
 def page_chat():
     st.markdown('<div class="section-title">만화 추천 챗봇</div>', unsafe_allow_html=True)
-    st.caption(f"챗봇(웹사이트 에이전트)이 추천 에이전트({REC_AGENT_URL})에게 A2A로 물어보고 답해요. "
+    st.caption(f"추천 요청은 챗봇(웹사이트 에이전트)이 SPiKE 추천 에이전트({spike.AGENT_URL})에게 A2A로 물어보고 답해요. "
+               "작품 소개와 서재에 넣기는 사이트가 바로 답해요. "
                "예: \"나루토 같은 만화 추천해줘\", \"로맨스 만화 추천해줘\", \"Saga 어떤 만화야?\", \"원피스 봤어\"")
     chat = ss.setdefault("chat", [])
+    conv = ss.setdefault("chat_conv", {})           # 추천 에이전트와의 대화 (contextId, 되묻기 중인 작업)
     for n, m in enumerate(chat):
         with st.chat_message(m["role"]):
             st.markdown(m["text"])
@@ -602,7 +605,8 @@ def page_chat():
     q = st.chat_input("만화에 대해 물어보세요")
     if q:
         chat.append({"role": "user", "text": q})
-        r = BOT.reply(q, ss.user["id"] if ss.user else None, my_seen())
+        with st.spinner("추천을 찾고 있어요…"):
+            r = BOT.reply(q, conv, ss.user, my_seen())
         if r["action"] and r["action"][0] == "add_seen" and ss.user:
             seen = my_seen()
             if r["action"][1] not in seen:
