@@ -1,3 +1,7 @@
 [theme]
 primaryColor = "#00C35A"
 base = "light"
+
+[server]
+# 이 사이트의 포트. 시연에서 다른 사이트와 겹치지 않게 84xx
+port = 8401

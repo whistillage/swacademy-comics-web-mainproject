@@ -19,7 +19,7 @@ SPiKE 쪽 서버 두 개(MCP 서버 9301, 추천 에이전트 9302)가 켜져 �
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 export SPIKE_KEY=spk_comics_…        # SPiKE 접근 키 (따로 받음, git에 올리지 않음)
 export ANTHROPIC_API_KEY=…           # 챗봇의 Claude 키 (git에 올리지 않음)
-.venv/bin/streamlit run app.py
+.venv/bin/streamlit run app.py      # → http://localhost:8401 (.streamlit/config.toml)
 ```
 
 | 환경 변수 | 뜻 | 기본값 |
