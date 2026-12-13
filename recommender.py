@@ -73,7 +73,7 @@ class Recommender:
         if out is None:
             return Result(self._popular([], k), "인기 만화 (본 만화를 추가하면 맞춤 추천으로 바뀌어요)")
         why = "내 독서 기록" if basis == "user_id" else f"내 서재의 만화 {min(len(seen), MAX_ITEMS)}개"
-        return Result(self._ids(out), f"SPiKE 추천 · {why}와 가까운 만화")
+        return Result(self._ids(out), f"SPiKE 추천 · {why} 기준")
 
     def similar(self, item_id, k=10):
         """보고 있는 만화와 비슷한 만화"""

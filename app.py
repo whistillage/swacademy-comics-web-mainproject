@@ -589,9 +589,10 @@ def page_mine():
 # ---------------------------------------------------------------- 챗봇 (웹사이트 에이전트 ↔ 추천 에이전트, A2A)
 def page_chat():
     st.markdown('<div class="section-title">만화 추천 챗봇</div>', unsafe_allow_html=True)
-    st.caption(f"추천 요청은 챗봇(웹사이트 에이전트)이 SPiKE 추천 에이전트({spike.AGENT_URL})에게 A2A로 물어보고 답해요. "
-               "작품 소개와 서재에 넣기는 사이트가 바로 답해요. "
-               "예: \"나루토 같은 만화 추천해줘\", \"로맨스 만화 추천해줘\", \"Saga 어떤 만화야?\", \"원피스 봤어\"")
+    st.caption(f"챗봇(웹사이트 에이전트, Claude)이 작품 찾기·소개, 장르, 서재는 사이트 데이터로 답하고, 추천은 "
+               f"SPiKE 추천 에이전트({spike.AGENT_URL})에게 A2A로 물어봐요. "
+               "예: \"나루토 같은 만화 추천해줘\", \"어떤 장르가 있어?\", \"다크판타지 중에 골라줘\", \"Saga 어떤 만화야?\", "
+               "\"원피스 봤어\"")
     chat = ss.setdefault("chat", [])
     conv = ss.setdefault("chat_conv", {})           # 추천 에이전트와의 대화 (contextId, 되묻기 중인 작업)
     for n, m in enumerate(chat):
@@ -600,17 +601,17 @@ def page_chat():
             if m.get("items"):
                 grid(m["items"], f"chat{n}", cols=6)
             if m.get("trace"):
-                with st.expander("🔗 A2A 메시지 보기 (웹사이트 에이전트 ↔ 추천 에이전트)"):
+                with st.expander("🔗 챗봇이 부른 도구 보기 (사이트 도구, A2A 추천 에이전트)"):
                     st.json(m["trace"])
     q = st.chat_input("만화에 대해 물어보세요")
     if q:
         chat.append({"role": "user", "text": q})
         with st.spinner("추천을 찾고 있어요…"):
             r = BOT.reply(q, conv, ss.user, my_seen())
-        if r["action"] and r["action"][0] == "add_seen" and ss.user:
+        for kind, iid in r["actions"]:
             seen = my_seen()
-            if r["action"][1] not in seen:
-                set_seen(seen + [r["action"][1]])
+            if kind == "add_seen" and ss.user and iid not in seen:
+                set_seen(seen + [iid])
         chat.append({"role": "assistant", "text": r["text"], "items": r["items"], "trace": r["trace"]})
         st.rerun()
 
