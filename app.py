@@ -133,15 +133,21 @@ EXTRA_TAGS = sorted(t for t in ALL_TAGS if t not in TAG_ORDER)
 
 
 def load_users():
-    if os.path.exists(USERS_PATH):
+    """새 아이디들의 서재·리뷰. 파일이 없거나 깨졌으면 빈 값 (화면이 멈추지 않게)"""
+    try:
         with open(USERS_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+            users = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return users if isinstance(users, dict) else {}
 
 
 def save_users(users):
-    with open(USERS_PATH, "w", encoding="utf-8") as f:
+    """임시 파일에 다 쓴 뒤 이름을 바꾼다: 쓰다가 끊겨도 users.json 이 반쯤 쓰인 채로 남지 않는다"""
+    tmp = USERS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(users, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, USERS_PATH)
 
 
 ss = st.session_state
@@ -261,7 +267,7 @@ def card(col, iid, key, reason=None):
                     f'<div class="card-author">{html.escape(author)}</div>'
                     f'<div class="card-star">{stars(it)} · 리뷰 {it["n_reviews"]:,}</div>{extra}',
                     unsafe_allow_html=True)
-        st.button("보기", key=key, on_click=go, args=("detail", iid), use_container_width=True)
+        st.button("보기", key=key, on_click=go, args=("detail", iid), width="stretch")
 
 
 def grid(ids, prefix, reasons=None, cols=5):
@@ -287,7 +293,7 @@ def picks(ids, prefix, reasons, cols=2):
                     + (f'<div class="pick-why">{html.escape(why)}</div>' if why else "") + '</div></div>',
                     unsafe_allow_html=True)
                 st.button("보기", key=f"{prefix}_{iid}", on_click=go, args=("detail", iid),
-                          use_container_width=True)
+                          width="stretch")
 
 
 def ranking(title, ids):
@@ -414,7 +420,7 @@ def page_home():
                 ids = rec.rank(ids, my_seen(), reader_id(), whole=ss.tag == "전체")
                 st.markdown(badge(ids), unsafe_allow_html=True)
         grid(ids[:ss.shown], "home")
-        if len(ids) > ss.shown and st.button("더보기", use_container_width=True):
+        if len(ids) > ss.shown and st.button("더보기", width="stretch"):
             ss.shown += PER_PAGE
             st.rerun()
     with side:
@@ -446,8 +452,9 @@ def page_library():
                 unsafe_allow_html=True)
     if ss.user["kind"] == "reader":
         st.caption("데이터 속 독자의 실제 기록이에요. 여기서 바꾼 내용은 이번 접속에서만 유지돼요.")
+    have = set(seen)
     add = st.multiselect("본 만화 추가 (제목을 입력해 찾기)",
-                         [i for i in rec.order_popular if i not in set(seen)],
+                         [i for i in rec.order_popular if i not in have],
                          format_func=lambda i: f'{ITEMS[i]["title"]} — {", ".join(ITEMS[i]["authors"][:1])}',
                          placeholder="예: Naruto, Saga, Watchmen")
     if st.button("서재에 추가", type="primary", disabled=not add):
@@ -473,7 +480,7 @@ def page_library():
                 if b2.button("빼기", key=f"mine_d_{iid}"):
                     set_seen([s for s in seen if s != iid])
                     st.rerun()
-    if len(seen) > len(recent) and st.button("서재 더보기", use_container_width=True):
+    if len(seen) > len(recent) and st.button("서재 더보기", width="stretch"):
         ss.mine_shown += 30
         st.rerun()
 
@@ -526,7 +533,8 @@ def page_detail():
         st.button("← 목록으로", on_click=go, args=("home",))
     found = rec.similar(iid, 15)
     st.markdown(f'<div class="section-title">이 만화와 비슷한 만화</div>{badge(found)}', unsafe_allow_html=True)
-    sims = [i for i in found if i not in set(my_seen())][:10]
+    have = set(my_seen())
+    sims = [i for i in found if i not in have][:10]
     if sims:
         grid(sims, "sim")
     else:
@@ -564,7 +572,8 @@ def page_eval():
     e = eu[uid]
     test = e["test"]
     recs = rec.model_rank(uid, e["train"] + e["valid"], k=sm.get("k", 20))
-    hits = [i for i in recs if i in set(test)]
+    test_set = set(test)
+    hits = [i for i in recs if i in test_set]
     st.markdown(f'<div class="section-title">추천 검증 <small>독자 {uid[:8]}…</small></div>{badge(recs)}',
                 unsafe_allow_html=True)
     st.caption("SPiKE 모델은 독자마다 기록을 무작위로 학습 70% · 검증 10% · 시험 20%로 나눠 학습했어요. "
@@ -595,7 +604,8 @@ def page_eval():
             review_rows(uid, hits, {i: "✅" for i in hits})
     with t3:
         st.caption("시험 기록에 있지만 추천 20개에 들지 못한 만화예요. 어떤 취향을 놓쳤는지 볼 수 있어요.")
-        review_rows(uid, [i for i in test if i not in set(hits)])
+        hit_set = set(hits)
+        review_rows(uid, [i for i in test if i not in hit_set])
 
 
 def page_mine():
@@ -628,7 +638,7 @@ def page_mine():
             if c2.button("삭제", key=f"rv_d_{iid}"):
                 delete_review(iid)
                 st.rerun()
-        if len(order) > ss.rev_shown and st.button("리뷰 더보기", use_container_width=True):
+        if len(order) > ss.rev_shown and st.button("리뷰 더보기", width="stretch"):
             ss.rev_shown += 20
             st.rerun()
 

@@ -57,7 +57,8 @@ class Recommender:
         return None, None
 
     def _popular(self, exclude, k=None):
-        out = [i for i in self.order_popular if i not in set(exclude)]
+        skip = set(exclude)
+        out = [i for i in self.order_popular if i not in skip]
         return out if k is None else out[:k]
 
     def _ids(self, out):
@@ -87,7 +88,8 @@ class Recommender:
         """홈의 추천순: ids(인기순으로 놓인 화면의 만화)를 내 취향 순서로. 본 만화는 뺀다.
         whole(태그 없음): 추천 100개를 앞에, 나머지는 인기순. 태그를 골랐으면 그 태그의 만화를 후보로
         score_items (인기순 앞 1,000개), 나머지는 인기순"""
-        rest = [i for i in ids if i not in set(seen)]
+        have = set(seen)
+        rest = [i for i in ids if i not in have]
         try:
             if whole:
                 out, _ = self._call("recommend", {"domain": DOMAIN, "n": MAX_N}, user_id, seen)
@@ -107,7 +109,8 @@ class Recommender:
     def model_rank(self, user_id, exclude, k=20):
         """추천 검증: 학습 데이터의 독자에게 모델 점수 순서(규칙 없음)로 k개. exclude(학습·검증 기록)를 뺀 모든 만화에
         score_items로 점수를 매긴다 (1,000개씩)"""
-        cands = [i for i in self.items if i not in set(exclude)]
+        skip = set(exclude)
+        cands = [i for i in self.items if i not in skip]
         scored = []
         try:
             for s in range(0, len(cands), MAX_CANDIDATES):
