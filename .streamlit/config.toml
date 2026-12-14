@@ -2,6 +2,10 @@
 primaryColor = "#00C35A"
 base = "light"
 
+[client]
+# 오른쪽 위 Streamlit 개발자 메뉴(Deploy 등)를 숨긴다 (wine 사이트와 같게)
+toolbarMode = "minimal"
+
 [server]
 # 이 사이트의 포트. 시연에서 다른 사이트와 겹치지 않게 84xx
 port = 8401

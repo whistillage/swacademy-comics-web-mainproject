@@ -38,8 +38,21 @@ st.markdown(f"""
 .card-star {{color: #999; font-size: 13px;}}
 .reason {{color: {GREEN}; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
 .reason-summary {{color: {GREEN}; font-size: 14px; font-weight: 700; margin: 4px 0 8px 0;}}
-.pick {{display: flex; gap: 12px; padding: 10px; border: 1px solid #eee; border-radius: 8px; background: #fff;
-       min-height: 152px; box-sizing: border-box;}}
+.pick {{display: flex; gap: 12px; padding: 10px; background: #fff; box-sizing: border-box;}}
+/* 챗봇 카드 = 글과 그 '보기' 버튼을 묶은 칸 (st-key-pick_…): 테두리는 칸에, 버튼은 맨 아래 아랫단.
+   한 줄의 두 칸은 높이를 같게 (칸을 감싼 Streamlit 블록들도 줄 높이만큼) */
+[data-testid="stColumn"]:has([class*="st-key-pick_"]) > [data-testid="stVerticalBlock"],
+[data-testid="stColumn"]:has([class*="st-key-pick_"]) > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] {{height: 100%;}}
+[class*="st-key-pick_"] {{gap: 0 !important; height: 100%; border: 1px solid #eee; border-radius: 8px;
+                         background: #fff; overflow: hidden; justify-content: space-between;}}
+[class*="st-key-pick_"] > * {{flex-shrink: 0;}}
+[class*="st-key-pick_"] [data-testid="stMarkdown"],
+[class*="st-key-pick_"] [data-testid="stMarkdownContainer"] {{margin-bottom: 0 !important;}}
+[class*="st-key-pick_"] button {{border-radius: 0 !important; border: none !important;
+                                 border-top: 1px solid #f3f3f3 !important;}}
+.site-footer {{margin-top: 48px; padding: 22px 0 8px; border-top: 1px solid #eee; color: #888; font-size: 12.5px;
+               line-height: 1.7;}}
+.site-footer b {{color: #555;}}
 .pick img, .pick .nocover {{width: 72px; height: 96px; object-fit: cover; border-radius: 4px; flex: none;
                            background: #ddd;}}
 .pick .nocover {{font-size: 9px; padding: 3px;}}
@@ -285,7 +298,7 @@ def picks(ids, prefix, reasons, cols=2):
             it = ITEMS[iid]
             why = reasons.get(iid)
             author = ", ".join(it["authors"][:2]) or "작가 미상"
-            with c:
+            with c, st.container(key=f"pick_{prefix}_{iid}"):    # 카드와 버튼 한 덩어리: 버튼이 카드의 아랫단 (CSS)
                 st.markdown(
                     f'<div class="pick">{cover_html(it, "mini-cover")}<div class="pick-body">'
                     f'<div class="pick-title"><span class="pick-rank">{n}</span>{html.escape(it["title"])}</div>'
@@ -333,10 +346,9 @@ with top[2]:
     else:
         st.button("로그인", on_click=go, args=("login",), type="primary")
 
-nav = st.columns([1, 1, 1.2, 1.5, 1.5, 3.8])
-for col, (label, page) in zip(nav, [("홈", "home"), ("추천", "recs"), ("챗봇", "chat"),
-                                    ("마이페이지", "mine"), ("추천 검증", "eval")]):
-    col.button(label, on_click=go, args=(page,), type="primary" if ss.page == page else "secondary")
+with st.container(horizontal=True, gap="small"):      # 버튼을 같은 간격으로 한 줄에 (좁은 화면에서는 줄바꿈)
+    for label, page in [("홈", "home"), ("추천", "recs"), ("챗봇", "chat"), ("마이페이지", "mine"), ("추천 검증", "eval")]:
+        st.button(label, on_click=go, args=(page,), type="primary" if ss.page == page else "secondary")
 st.divider()
 
 
@@ -679,3 +691,12 @@ def page_chat():
 
 {"home": page_home, "recs": page_recs, "mine": page_mine, "detail": page_detail,
  "login": page_login, "eval": page_eval, "chat": page_chat}.get(ss.page, page_home)()
+
+# 모든 화면 맨 아래: 데이터 출처와 학습용 프로젝트 안내 (다른 시연 사이트들과 같게)
+st.markdown(
+    '<div class="site-footer"><b><span style="color:#00C35A">코믹</span>픽</b> · 만화 추천 학습용 프로젝트<br>'
+    '<b>데이터 출처</b> · 굿리즈(Goodreads) 만화·그래픽노블 리뷰 — Mengting Wan, Julian McAuley. "Item Recommendation '
+    'on Monotonic Behavior Chains." RecSys 2018 / Mengting Wan, Rishabh Misra, Ndapa Nakashole, Julian McAuley. '
+    '"Fine-grained Spoiler Detection from Large-Scale Review Corpora." ACL 2019 (학술용, 재배포하지 않음)<br>'
+    '<b>추천 모델</b> · SPiKE (지식 그래프·리뷰 기반 개인화 추천 모델)<br>'
+    '실제 판매나 서비스가 이루어지지 않는 시연용 화면이에요.</div>', unsafe_allow_html=True)
