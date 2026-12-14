@@ -37,6 +37,21 @@ st.markdown(f"""
 .card-author {{color: #666; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
 .card-star {{color: #999; font-size: 13px;}}
 .reason {{color: {GREEN}; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+.reason-summary {{color: {GREEN}; font-size: 14px; font-weight: 700; margin: 4px 0 8px 0;}}
+.pick {{display: flex; gap: 12px; padding: 10px; border: 1px solid #eee; border-radius: 8px; background: #fff;
+       min-height: 152px; box-sizing: border-box;}}
+.pick img, .pick .nocover {{width: 72px; height: 96px; object-fit: cover; border-radius: 4px; flex: none;
+                           background: #ddd;}}
+.pick .nocover {{font-size: 9px; padding: 3px;}}
+.pick-body {{flex: 1; min-width: 0;}}
+.pick-rank {{display: inline-block; background: {GREEN}; color: white; font-size: 11px; font-weight: 800;
+            border-radius: 10px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px;}}
+.pick-title {{font-weight: 700; font-size: 15px; line-height: 1.3; overflow: hidden; display: -webkit-box;
+             -webkit-line-clamp: 2; -webkit-box-orient: vertical;}}
+.pick-meta {{color: #888; font-size: 12px; margin: 2px 0 6px 0; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap;}}
+.pick-why {{background: #eef8f0; color: #1d5e33; font-size: 13px; line-height: 1.5; border-radius: 6px;
+           padding: 6px 9px;}}
 .section-title {{font-size: 22px; font-weight: 800; margin: 10px 0 4px 0;}}
 .section-title small {{font-size: 14px; color: #888; font-weight: 400;}}
 .rank-row {{display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0;}}
@@ -256,6 +271,25 @@ def grid(ids, prefix, reasons=None, cols=5):
             card(c, iid, f"{prefix}_{iid}", (reasons or {}).get(iid))
 
 
+def picks(ids, prefix, reasons, cols=2):
+    """챗봇의 추천 카드: 왼쪽 표지, 오른쪽 순위·제목·작가와 SPiKE의 추천 이유 전체 (받은 그대로)"""
+    for r in range(0, len(ids), cols):
+        cs = st.columns(cols)
+        for n, (c, iid) in enumerate(zip(cs, ids[r:r + cols]), r + 1):
+            it = ITEMS[iid]
+            why = reasons.get(iid)
+            author = ", ".join(it["authors"][:2]) or "작가 미상"
+            with c:
+                st.markdown(
+                    f'<div class="pick">{cover_html(it, "mini-cover")}<div class="pick-body">'
+                    f'<div class="pick-title"><span class="pick-rank">{n}</span>{html.escape(it["title"])}</div>'
+                    f'<div class="pick-meta">{html.escape(author)} · {stars(it)} · 리뷰 {it["n_reviews"]:,}</div>'
+                    + (f'<div class="pick-why">{html.escape(why)}</div>' if why else "") + '</div></div>',
+                    unsafe_allow_html=True)
+                st.button("보기", key=f"{prefix}_{iid}", on_click=go, args=("detail", iid),
+                          use_container_width=True)
+
+
 def ranking(title, ids):
     st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
     rows = []
@@ -301,6 +335,8 @@ st.divider()
 
 
 # ---------------------------------------------------------------- 로그인
+REASON_BOOKS = (11, 20)     # 추천 이유 시연용 독자의 본 만화 수 (README "SPiKE와의 연결")
+REASON_READERS = 100
 def page_login():
     st.markdown('<div class="section-title">로그인</div>', unsafe_allow_html=True)
     t1, t2 = st.tabs(["내 아이디로 시작", "데이터 속 독자로 체험"])
@@ -316,12 +352,23 @@ def page_login():
             go("mine" if is_new else "recs")
             st.rerun()
     with t2:
-        st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. SPiKE 모델의 학습 데이터에 있는 독자라 "
-                   "독서 기록 그대로 SPiKE 추천을 받아요.")
         eu = EVAL["users"]
-        # 시연용 독자 300명: 시험 기록을 많이 맞힌 순 (전체 평균은 추천 검증 화면에 함께 표시)
-        active = (sorted(eu, key=lambda u: -eu[u]["hits"])
-                  or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300])
+        kind = st.radio("어떤 독자로 볼까요", ["추천 이유 보기", "추천 검증"], horizontal=True,
+                        captions=[f"본 만화 {REASON_BOOKS[0]}~{REASON_BOOKS[1]}권인 독자 → 챗봇",
+                                  "시험 기록을 많이 맞힌 독자 → 추천 검증"])
+        if kind == "추천 이유 보기":
+            # SPiKE의 추천 이유는 좋아한 작품 하나·둘의 몫이 클 때 나온다. 본 만화가 많으면(검증용 독자는 55권 이상)
+            # 몫이 고르게 퍼져 "취향에 가까운" 맥락뿐이라, 이유를 보이는 시연은 기록이 적당한 독자로 한다
+            st.caption("SPiKE 모델의 학습 데이터에 있는 독자예요. 챗봇에서 추천을 받으면 카드마다 SPiKE가 고른 "
+                       "추천 이유가 붙어요.")
+            active = [u for u, seen in rec.readers.items()
+                      if REASON_BOOKS[0] <= len(seen) <= REASON_BOOKS[1]][:REASON_READERS]
+        else:
+            st.caption("굿리즈(Goodreads)에 실제로 리뷰를 남긴 독자예요. SPiKE 모델의 학습 데이터에 있는 독자라 "
+                       "독서 기록 그대로 SPiKE 추천을 받아요.")
+            # 시연용 독자 300명: 시험 기록을 많이 맞힌 순 (전체 평균은 추천 검증 화면에 함께 표시)
+            active = (sorted(eu, key=lambda u: -eu[u]["hits"])
+                      or sorted(rec.readers, key=lambda u: -len(rec.readers[u]))[:300])
 
         def label(u):
             if u in eu:
@@ -332,7 +379,7 @@ def page_login():
         if st.button("이 독자로 보기", type="primary"):
             ss.user = {"id": pick, "kind": "reader"}
             ss.pop("reader_seen", None)
-            go("eval" if pick in eu else "recs")
+            go("chat" if kind == "추천 이유 보기" else "eval" if pick in eu else "recs")
             st.rerun()
 
 
@@ -599,7 +646,10 @@ def page_chat():
         with st.chat_message(m["role"]):
             st.markdown(m["text"])
             if m.get("items"):
-                grid(m["items"], f"chat{n}", cols=6)
+                if m.get("summary"):                # SPiKE의 이유 요약과 카드마다의 이유는 받은 그대로 (코드로)
+                    st.markdown(f'<div class="reason-summary">💡 {html.escape(m["summary"])}</div>',
+                                unsafe_allow_html=True)
+                picks(m["items"], f"chat{n}", m.get("reasons") or {})
             if m.get("trace"):
                 with st.expander("🔗 챗봇이 부른 도구 보기 (사이트 도구, A2A 추천 에이전트)"):
                     st.json(m["trace"])
@@ -612,7 +662,8 @@ def page_chat():
             seen = my_seen()
             if kind == "add_seen" and ss.user and iid not in seen:
                 set_seen(seen + [iid])
-        chat.append({"role": "assistant", "text": r["text"], "items": r["items"], "trace": r["trace"]})
+        chat.append({"role": "assistant", "text": r["text"], "items": r["items"], "reasons": r["reasons"],
+                     "summary": r["summary"], "trace": r["trace"]})
         st.rerun()
 
 
