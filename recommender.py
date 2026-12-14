@@ -13,7 +13,8 @@ import os
 
 from spike import DOMAIN, McpClient, SpikeDown, SpikeToolError
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+# 데이터 폴더: COMICS_DATA_DIR (테스트·docker 에서 다른 곳을 쓸 때), 없으면 이 저장소의 data/
+DATA_DIR = os.environ.get("COMICS_DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 MAX_ITEMS, MAX_CANDIDATES, MAX_N = 500, 1000, 100
 UNKNOWN_USER = "학습 데이터에 없는 사용자"
 FALLBACK = "대체 목록 (인기순) · 지금은 추천 서버에 닿지 않아요"

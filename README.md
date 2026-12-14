@@ -29,6 +29,15 @@ export ANTHROPIC_API_KEY=…           # 챗봇의 Claude 키 (git에 올리지 
 | `SITE_CHAT_MODEL` | 챗봇의 Claude 모델 | `claude-haiku-5-5` |
 | `SPIKE_MCP_URL` | SPiKE MCP 서버 (페이지 추천) | `http://127.0.0.1:9301/mcp` |
 | `SPIKE_AGENT_URL` | SPiKE 추천 에이전트 (챗봇) | `http://127.0.0.1:9302/` |
+| `COMICS_DATA_DIR` | 데이터 폴더 (아래 '데이터 넣기') | 이 저장소의 `data/` |
+
+테스트 (실제 SPiKE 서버·Claude·`data/` 없이, 가짜 SPiKE 서버와 작은 데이터로 돈다: `tests/conftest.py`):
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+```
+
+화면 전체는 Streamlit `AppTest` 로 머리 없이 켜서 페이지마다 열고 눌러 본다 (`tests/test_app.py`).
 
 ## SPiKE와의 연결 (spike.py, 「SPiKE 사이트 호출 안내서」)
 | 화면 | 부르는 곳 | 입력 |
