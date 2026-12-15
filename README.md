@@ -39,7 +39,7 @@ export ANTHROPIC_API_KEY=…           # 챗봇의 Claude 키 (git에 올리지 
 
 화면 전체는 Streamlit `AppTest` 로 머리 없이 켜서 페이지마다 열고 눌러 본다 (`tests/test_app.py`).
 
-## SPiKE와의 연결 (spike.py, 「SPiKE 사이트 호출 안내서」)
+## SPiKE와의 연결 (spike.py)
 | 화면 | 부르는 곳 | 입력 |
 |---|---|---|
 | 추천 | MCP `recommend` | 데이터 속 독자는 `user_id`, 새 아이디는 내 서재(`user_items`, 최근 500개) |
@@ -78,7 +78,7 @@ SPiKE comics 모델은 독자마다 기록을 무작위로 학습 70% · 검증 
 | 인기순 (학습 기록의 인기) | 14.1% |
 | SPiKE | 24.4% (인기순 대비 ×1.73) |
 
-SPiKE 숫자는 학습 보고서의 시험 결과(Recall@20 0.2441)와 같습니다. 후처리 규칙을 적용하기 전 기준입니다.
+SPiKE 숫자는 학습 때의 test 결과(Recall@20 0.2441)와 같습니다. 후처리 규칙을 적용하기 전 기준입니다.
 `eval_spike.json`은 SPiKE 쪽에서 만듭니다:
 
 ```bash
