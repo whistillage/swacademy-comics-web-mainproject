@@ -49,8 +49,10 @@ def test_a_comic_page_shows_spike_similar_comics():
     assert "Comic 01" in text(at) and "이 만화와 비슷한 만화" in text(at) and "SPiKE 추천" in text(at)
 
 
-def test_a_reason_reader_lands_in_the_chatbot_which_is_off_without_claude():
+def test_a_reason_reader_lands_on_home_and_the_chatbot_is_off_without_claude():
     at = login_reader(start(), "추천 이유 보기")
+    assert "실시간 인기 만화" in text(at) and "만화 추천 챗봇" not in text(at)      # the chat stays folded
+    click(at, "챗봇")
     assert "만화 추천 챗봇" in text(at)
     at.chat_input[0].set_value("내 독서 기록에 맞는 만화 추천해줘").run()
     assert "지금은 챗봇을 쓸 수 없어요" in text(ok(at))
@@ -64,6 +66,18 @@ def test_a_reader_gets_spike_lists_and_the_fallback_when_spike_is_down(fake):
     assert "SPiKE 추천순" in text(ok(at))
     fake.mode = "down"
     assert "대체 목록" in text(click(at, "추천"))
+
+
+def test_a_card_in_the_chatbot_opens_the_comic_and_folds_the_chat():
+    at = start()
+    at.session_state["chat"] = [{"role": "user", "text": "추천해줘"},
+                                {"role": "assistant", "text": "골랐어요.", "items": ["c07"],
+                                 "reasons": {"c07": "보신 만화에 가까워요"}, "summary": "", "trace": []}]
+    click(at, "챗봇")
+    assert "보신 만화에 가까워요" in text(at)
+    at.button(key="chat1_c07").click().run()
+    assert "## Comic 07" in text(ok(at)) and "만화 추천 챗봇" not in text(at)
+    assert "보신 만화에 가까워요" in text(click(at, "챗봇"))          # the talk is still there
 
 
 def test_the_evaluation_page_for_an_evaluation_reader():

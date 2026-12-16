@@ -42,14 +42,14 @@ def page_library():
             if iid not in ctx.ITEMS:
                 continue
             with c:
-                st.markdown(cover_html(ctx.ITEMS[iid]) +
-                            f'<div class="card-title">{html.escape(ctx.ITEMS[iid]["title"])}</div>',
-                            unsafe_allow_html=True)
-                b1, b2 = st.columns(2)
-                b1.button("보기", key=f"mine_v_{iid}", on_click=go, args=("detail", iid))
-                if b2.button("빼기", key=f"mine_d_{iid}"):
+                with st.container(key=f"card_mine_{iid}", gap=None):     # 표지와 제목 전체가 '보기' 버튼 (CSS)
+                    st.markdown(cover_html(ctx.ITEMS[iid]) +
+                                f'<div class="card-title">{html.escape(ctx.ITEMS[iid]["title"])}</div>',
+                                unsafe_allow_html=True)
+                    st.button("보기", key=f"mine_v_{iid}", on_click=go, args=("detail", iid), width="stretch")
+                if st.button("빼기", key=f"mine_d_{iid}"):
                     set_seen([s for s in seen if s != iid])
                     st.rerun()
-    if len(seen) > len(recent) and st.button("서재 더보기", width="stretch"):
+    if len(seen) > len(recent) and st.button("서재 더보기", key="more_mine", width="stretch"):
         ss.mine_shown += 30
         st.rerun()

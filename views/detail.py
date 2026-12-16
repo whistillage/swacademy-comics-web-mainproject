@@ -56,7 +56,7 @@ def page_detail():
                             unsafe_allow_html=True)
         else:
             st.caption("로그인하면 이 만화를 내 서재에 넣고 리뷰를 남길 수 있어요.")
-        st.button("← 목록으로", on_click=go, args=("home",))
+        st.button("← 목록으로", key="back", on_click=go, args=("home",))
     found = ctx.rec.similar(iid, 15)
     st.markdown(f'<div class="section-title">이 만화와 비슷한 만화</div>{badge(found)}', unsafe_allow_html=True)
     have = set(my_seen())

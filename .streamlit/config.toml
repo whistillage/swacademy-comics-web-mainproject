@@ -1,6 +1,13 @@
 [theme]
 primaryColor = "#00C35A"
 base = "light"
+# 네이버 웹툰처럼: 흰 바탕, 옅은 회색 선, 거의 각진 모서리. 글꼴은 컴퓨터에 있는 한글 고딕을 쓴다 (내려받지 않음)
+font = "Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif"
+textColor = "#222222"
+secondaryBackgroundColor = "#F7F8F9"
+borderColor = "#E1E3E5"
+baseRadius = "4px"
+buttonRadius = "4px"
 
 [client]
 # 오른쪽 위 Streamlit 개발자 메뉴(Deploy 등)를 숨긴다 (wine 사이트와 같게)

@@ -3,7 +3,7 @@
 실행: streamlit run app.py
 데이터: data/ 폴더 (깃허브에는 올리지 않음, README 참고)
 
-이 파일은 매번 도는 순서만 둔다: 데이터 준비 → 맨 위 → 지금 화면 → 바닥글. 화면 하나하나는 views/ 에 있고, 돌 때마다
+이 파일은 매번 도는 순서만 둔다: 데이터 준비 → 맨 위 → 지금 화면 → 바닥글 → 챗봇 창. 화면 하나하나는 views/ 에 있고, 돌 때마다
 만들어지는 것(추천기, 만화 목록, 챗봇)은 views/ctx.py 로 넘긴다.
 """
 import json
@@ -15,7 +15,7 @@ import spike
 from chat_agent import ChatAgent
 from recommender import DATA_DIR, Recommender
 from views import ctx, header, style
-from views.chat import page_chat
+from views.chat import dock
 from views.ctx import PER_PAGE, ss
 from views.detail import page_detail
 from views.evaluation import page_eval
@@ -89,14 +89,15 @@ ss.setdefault("tag", "전체")
 ss.setdefault("sort", "인기순")
 ss.setdefault("shown", PER_PAGE)
 ss.setdefault("query", "")
-ss.setdefault("pm", "전체")
-ss.setdefault("px", None)
+ss.setdefault("tags_open", False)  # 장르 줄을 펼쳤는지
+ss.setdefault("chat_open", False)  # 오른쪽 아래 챗봇 창이 열려 있는지
 
 
 header.render()
+ss.drawn = (ss.page, ss.item)      # 지금 그리는 화면 (챗봇 창이 화면이 바뀐 것을 알아챈다)
 
 {"home": page_home, "recs": page_recs, "mine": page_mine, "detail": page_detail,
- "login": page_login, "eval": page_eval, "chat": page_chat}.get(ss.page, page_home)()
+ "login": page_login, "eval": page_eval}.get(ss.page, page_home)()
 
 # 모든 화면 맨 아래: 데이터 출처와 학습용 프로젝트 안내 (다른 시연 사이트들과 같게)
 st.markdown(
@@ -106,3 +107,6 @@ st.markdown(
     '"Fine-grained Spoiler Detection from Large-Scale Review Corpora." ACL 2019 (학술용, 재배포하지 않음)<br>'
     '<b>추천 모델</b> · SPiKE (지식 그래프·리뷰 기반 개인화 추천 모델)<br>'
     '실제 판매나 서비스가 이루어지지 않는 시연용 화면이에요.</div>', unsafe_allow_html=True)
+
+if ss.page != "login":
+    dock()

@@ -17,6 +17,11 @@ REASON_READERS = 100
 
 
 def page_login():
+    with st.container(key="login_box"):                   # 가운데 좁은 칸 (CSS: st-key-login_box)
+        login_box()
+
+
+def login_box():
     st.markdown('<div class="section-title">로그인</div>', unsafe_allow_html=True)
     t1, t2 = st.tabs(["내 아이디로 시작", "데이터 속 독자로 체험"])
     with t1:
@@ -58,5 +63,5 @@ def page_login():
         if st.button("이 독자로 보기", type="primary"):
             ss.user = {"id": pick, "kind": "reader"}
             ss.pop("reader_seen", None)
-            go("chat" if kind == "추천 이유 보기" else "eval" if pick in eu else "recs")
+            go("home" if kind == "추천 이유 보기" else "eval" if pick in eu else "recs")
             st.rerun()

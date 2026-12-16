@@ -12,15 +12,15 @@ from views.ctx import PER_PAGE, ss
 def go(page, item=None):
     ss.page = page
     ss.item = item
+    ss.chat_open = False          # 화면을 옮기면 챗봇 창은 접는다 (대화는 남는다)
 
 
-def pick_main():
-    ss.tag, ss.px, ss.shown = ss.pm or "전체", None, PER_PAGE
+def pick_tag():
+    ss.tag, ss.shown = ss.pm or "전체", PER_PAGE
 
 
-def pick_extra():
-    if ss.px:
-        ss.tag, ss.pm, ss.shown = ss.px, None, PER_PAGE
+def toggle_tags():
+    ss.tags_open = not ss.tags_open
 
 
 def badge(result):
@@ -46,7 +46,7 @@ def stars(it):
 
 def card(col, iid, key, reason=None):
     it = ctx.ITEMS[iid]
-    with col:
+    with col, st.container(key=f"card_{key}", gap=None):     # 카드 전체가 '보기' 버튼 (CSS: st-key-card_)
         st.markdown(cover_html(it), unsafe_allow_html=True)
         author = ", ".join(it["authors"][:2]) or "작가 미상"
         extra = f'<div class="reason">▶ {html.escape(reason)}</div>' if reason else ""
@@ -64,23 +64,20 @@ def grid(ids, prefix, reasons=None, cols=5):
             card(c, iid, f"{prefix}_{iid}", (reasons or {}).get(iid))
 
 
-def picks(ids, prefix, reasons, cols=2):
-    """챗봇의 추천 카드: 왼쪽 표지, 오른쪽 순위·제목·작가와 SPiKE의 추천 이유 전체 (받은 그대로)"""
-    for r in range(0, len(ids), cols):
-        cs = st.columns(cols)
-        for n, (c, iid) in enumerate(zip(cs, ids[r:r + cols]), r + 1):
-            it = ctx.ITEMS[iid]
-            why = reasons.get(iid)
-            author = ", ".join(it["authors"][:2]) or "작가 미상"
-            with c, st.container(key=f"pick_{prefix}_{iid}"):    # 카드와 버튼 한 덩어리: 버튼이 카드의 아랫단 (CSS)
-                st.markdown(
-                    f'<div class="pick">{cover_html(it, "mini-cover")}<div class="pick-body">'
-                    f'<div class="pick-title"><span class="pick-rank">{n}</span>{html.escape(it["title"])}</div>'
-                    f'<div class="pick-meta">{html.escape(author)} · {stars(it)} · 리뷰 {it["n_reviews"]:,}</div>'
-                    + (f'<div class="pick-why">{html.escape(why)}</div>' if why else "") + '</div></div>',
-                    unsafe_allow_html=True)
-                st.button("보기", key=f"{prefix}_{iid}", on_click=go, args=("detail", iid),
-                          width="stretch")
+def picks(ids, prefix, reasons):
+    """챗봇의 추천 카드: 왼쪽 표지, 오른쪽 순위·제목·작가와 SPiKE의 추천 이유 전체 (받은 그대로). 카드 전체가 '보기' 버튼"""
+    for n, iid in enumerate(ids, 1):
+        it = ctx.ITEMS[iid]
+        why = reasons.get(iid)
+        author = ", ".join(it["authors"][:2]) or "작가 미상"
+        with st.container(key=f"card_pick_{prefix}_{iid}", gap=None):
+            st.markdown(
+                f'<div class="pick">{cover_html(it, "mini-cover")}<div class="pick-body">'
+                f'<div class="pick-title"><span class="pick-rank">{n}</span>{html.escape(it["title"])}</div>'
+                f'<div class="pick-meta">{html.escape(author)} · {stars(it)} · 리뷰 {it["n_reviews"]:,}</div>'
+                + (f'<div class="pick-why">{html.escape(why)}</div>' if why else "") + '</div></div>',
+                unsafe_allow_html=True)
+            st.button("보기", key=f"{prefix}_{iid}", on_click=go, args=("detail", iid), width="stretch")
 
 
 def ranking(title, ids):
@@ -90,7 +87,7 @@ def ranking(title, ids):
         it = ctx.ITEMS[iid]
         img = (f'<img src="{html.escape(it["cover"])}">' if it.get("cover")
                else f'<div class="mini" style="background:{color_of(it["title"])}"></div>')
-        rows.append(f'<div class="rank-row">{img}<div class="rank-num">{n}</div><div>'
+        rows.append(f'<div class="rank-row"><div class="rank-num">{n}</div>{img}<div class="rank-text">'
                     f'<div class="rank-title">{html.escape(it["title"])}</div>'
                     f'<div class="rank-author">{html.escape(", ".join(it["authors"][:2]))}</div></div></div>')
     st.markdown("".join(rows), unsafe_allow_html=True)

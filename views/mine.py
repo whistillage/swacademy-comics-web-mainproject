@@ -39,10 +39,11 @@ def page_mine():
                         f'<div class="rv-meta">{time.strftime("%Y-%m-%d", time.localtime(r["ts"])) if r.get("ts") else ""}</div>'
                         f'<div class="rv-text">{html.escape(r.get("text", ""))}</div></div></div>',
                         unsafe_allow_html=True)
-            c2.button("보기", key=f"rv_v_{iid}", on_click=go, args=("detail", iid))
-            if c2.button("삭제", key=f"rv_d_{iid}"):
-                delete_review(iid)
-                st.rerun()
-        if len(order) > ss.rev_shown and st.button("리뷰 더보기", width="stretch"):
+            with c2, st.container(key=f"rvbtn_{iid}", horizontal=True, horizontal_alignment="right", gap="small"):
+                st.button("보기", key=f"rv_v_{iid}", on_click=go, args=("detail", iid))
+                if st.button("삭제", key=f"rv_d_{iid}"):
+                    delete_review(iid)
+                    st.rerun()
+        if len(order) > ss.rev_shown and st.button("리뷰 더보기", key="more_reviews", width="stretch"):
             ss.rev_shown += 20
             st.rerun()
